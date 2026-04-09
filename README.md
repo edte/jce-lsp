@@ -36,24 +36,17 @@ vim.lsp.start({
 
 ### VS Code
 
-安装 [Generic LSP Client](https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.vscode-clangd) 或使用内置的 LSP 配置。
-
-**方式 1：使用 [glspc](https://marketplace.visualstudio.com/items?itemName=AhmedMahmoud.generic-lsp-client) 插件**
-
-1. 安装插件 `Generic LSP Client`
-2. 在 `.vscode/settings.json` 中添加：
+安装 [Generic LSP Client (v2)](https://marketplace.visualstudio.com/items?itemName=zsol.vscode-glspc) 插件，然后在 `.vscode/settings.json` 中配置：
 
 ```json
 {
-    "glspc.serverCommand": "jce-lsp",
-    "glspc.languageId": "jce",
-    "glspc.fileExtensions": [".jce"]
+    "glspc.server.command": "jce-lsp",
+    "glspc.server.commandArguments": [],
+    "glspc.server.languageId": ["jce"]
 }
 ```
 
-**方式 2：使用 [vscode-languageclient](https://marketplace.visualstudio.com/items?itemName=AhmedMahmoud.generic-lsp-client) 自定义插件**
-
-创建 `.vscode/settings.json`：
+还需要关联文件类型，在 `settings.json` 中添加：
 
 ```json
 {
@@ -63,48 +56,46 @@ vim.lsp.start({
 }
 ```
 
-然后创建一个最小的 VS Code 扩展，或者直接使用 **方式 3**。
+> 如果遇到 `ENOENT` 错误，说明 `jce-lsp` 不在 PATH 中。可以改用绝对路径，或在终端中运行 `code .` 启动 VS Code。
 
-**方式 3：使用 [lsp-client](https://marketplace.visualstudio.com/items?itemName=nicolo-ribaudo.lsp-client) 插件（推荐）**
+### JetBrains (GoLand / IntelliJ IDEA / CLion)
 
-1. 在 VS Code 中安装 `LSP Client` 插件 (by nicolo-ribaudo)
-2. 在 `.vscode/settings.json` 中添加：
+JetBrains IDE **不支持**通过 UI 直接添加自定义 LSP 服务器，必须通过插件实现。有两种方式：
 
-```json
-{
-    "lsp-client.serverCommands": {
-        "jce": {
-            "command": "jce-lsp",
-            "fileExtensions": [".jce"]
+**方式 1：自己写一个最小插件（推荐）**
+
+参考 [JetBrains LSP 文档](https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html)，核心代码只需两个类：
+
+```kotlin
+// JceLspServerSupportProvider.kt
+class JceLspServerSupportProvider : LspServerSupportProvider {
+    override fun fileOpened(project: Project, file: VirtualFile, serverStarter: LspServerStarter) {
+        if (file.extension == "jce") {
+            serverStarter.ensureServerStarted(JceLspServerDescriptor(project))
         }
     }
 }
+
+class JceLspServerDescriptor(project: Project) : ProjectWideLspServerDescriptor(project, "JCE") {
+    override fun isSupportedFile(file: VirtualFile) = file.extension == "jce"
+    override fun createCommandLine() = GeneralCommandLine("jce-lsp")
+}
 ```
 
-3. 打开 `.jce` 文件即可
+在 `plugin.xml` 中注册：
+```xml
+<extensions defaultExtensionNs="com.intellij">
+    <platform.lsp.serverSupportProvider
+        implementation="com.example.JceLspServerSupportProvider"/>
+</extensions>
+<depends>com.intellij.modules.lsp</depends>
+```
 
-### JetBrains (IntelliJ / GoLand / CLion)
+**方式 2：使用 [lsp4intellij](https://github.com/ballerina-platform/lsp4intellij) 库**
 
-JetBrains IDE 通过 [LSP API](https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html) 支持自定义 LSP 服务器。
+该库封装了 LSP 客户端逻辑，适合快速集成。参考其 README 中的示例代码。
 
-**方式 1：使用内置 LSP 支持（2023.2+）**
-
-1. 打开 `Settings` → `Languages & Frameworks` → `Language Servers`
-2. 点击 `+` 添加新的 LSP 配置：
-   - **Name**: `JCE`
-   - **Command**: `jce-lsp`（确保在 PATH 中）
-   - **File type mappings**: 添加 `*.jce`
-3. 点击 `OK` 保存
-4. 打开任意 `.jce` 文件，LSP 功能自动激活
-
-**方式 2：使用 [LSP Support](https://plugins.jetbrains.com/plugin/21792-lsp-support) 插件**
-
-1. 安装插件：`Settings` → `Plugins` → 搜索 `LSP Support` → 安装
-2. 配置：`Settings` → `Languages & Frameworks` → `LSP Support`
-3. 添加：
-   - **Executable**: `jce-lsp`
-   - **Extension**: `.jce`
-4. 重启 IDE
+> 注意：LSP API 仅在付费版 IDE（IntelliJ IDEA Ultimate、GoLand、CLion 等）中可用，Community Edition 和 Android Studio 不支持。
 
 ### Sublime Text
 
