@@ -1,0 +1,38 @@
+module TestModule
+{
+    const int MAX_COUNT = 100;
+    const string VERSION = "1.0";
+
+    // User info struct
+    struct UserInfo
+    {
+        0 require string name;
+        1 require int age;
+        2 optional string email = "";
+        3 optional vector<string> tags;
+        4 optional map<string, int> scores;
+        5 optional unsigned int flags = 0;
+    };
+
+    /* Status enum */
+    enum Status
+    {
+        ACTIVE = 0,
+        INACTIVE = 1,
+        DELETED = 2
+    };
+
+    struct Request
+    {
+        0 require long userId;
+        1 require UserInfo info;
+        2 optional Status status;
+    };
+
+    interface UserService
+    {
+        int getUser(long userId, out UserInfo info);
+        void updateUser(UserInfo info);
+        vector<UserInfo> listUsers(int offset, int limit);
+    };
+};

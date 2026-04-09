@@ -1,0 +1,11 @@
+#include "test.jce"
+
+module AnotherModule
+{
+    struct Response
+    {
+        0 require int code;
+        1 optional string message;
+        2 optional TestModule.UserInfo user;
+    };
+};
