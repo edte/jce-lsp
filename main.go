@@ -16,6 +16,7 @@ func main() {
 	flag.BoolVar(version, "v", false, "print version and exit (shorthand)")
 	verbose := flag.Int("verbose", 1, "log verbosity level (0=off, 1=info, 2=debug)")
 	strict := flag.Bool("strict", false, "enable strict diagnostics (field ID gaps, empty struct warnings)")
+	noDiag := flag.Bool("no-diagnostics", false, "disable all diagnostics")
 	flag.Parse()
 
 	if *version {
@@ -27,6 +28,7 @@ func main() {
 
 	h := handler.NewHandler()
 	h.Strict = *strict
+	h.NoDiagnostics = *noDiag
 	wrapped := &handler.WrappedHandler{Inner: &h.Protocol, Handler: h}
 	s := server.NewServer(wrapped, handler.ServerName, false)
 	s.RunStdio()

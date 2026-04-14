@@ -18,6 +18,7 @@ type Handler struct {
 	Protocol      protocol.Handler
 	Project       *workspace.Project
 	Strict        bool // enable strict diagnostics (field ID gaps, etc.)
+	NoDiagnostics bool // disable all diagnostics
 	refCountCache map[refKey]int
 	refCacheDirty bool
 	// Semantic tokens cache for delta support

@@ -365,6 +365,12 @@ func (p *Parser) parseField() *Field {
 			p.addError(idTok.Pos, "invalid field ID: %s", idTok.Value)
 		}
 		field.ID = id
+
+		// Check missing space between field ID and next token
+		next := p.peek()
+		if next.Type != TokenEOF && idTok.End.Offset == next.Pos.Offset {
+			p.addError(next.Pos, "missing space after field ID %d", id)
+		}
 	} else {
 		p.addError(tok.Pos, "expected field ID (number), got %s", tok.Value)
 		// Try to recover by skipping to next semicolon

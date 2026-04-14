@@ -68,6 +68,15 @@ func (h *Handler) publishDiagnostics(ctx *glsp.Context, uri string) {
 		return
 	}
 
+	// If diagnostics are disabled, send empty diagnostics to clear any existing ones
+	if h.NoDiagnostics {
+		ctx.Notify(protocol.ServerTextDocumentPublishDiagnostics, protocol.PublishDiagnosticsParams{
+			URI:         uri,
+			Diagnostics: []protocol.Diagnostic{},
+		})
+		return
+	}
+
 	conv := newPosConverter(doc.Content)
 
 	var diagnostics []protocol.Diagnostic = make([]protocol.Diagnostic, 0)
@@ -180,9 +189,76 @@ func (h *Handler) publishDiagnostics(ctx *glsp.Context, uri string) {
 			}
 		}
 
+		// Check duplicate includes
+		seenIncludes := make(map[string]bool)
+		for _, inc := range doc.File.Includes {
+			if seenIncludes[inc.Path] {
+				severity := protocol.DiagnosticSeverityWarning
+				diagnostics = append(diagnostics, protocol.Diagnostic{
+					Range:    conv.rangeToProtocol(inc.Range_),
+					Severity: &severity,
+					Source:   strPtr(ServerName),
+					Message:  fmt.Sprintf("duplicate include '%s'", inc.Path),
+				})
+			}
+			seenIncludes[inc.Path] = true
+		}
+
 		for _, mod := range doc.File.Modules {
+			// Check duplicate type/const names within module
+			seenNames := make(map[string]string) // name -> kind
+			for _, s := range mod.Structs {
+				if prev, exists := seenNames[s.Name]; exists {
+					severity := protocol.DiagnosticSeverityError
+					diagnostics = append(diagnostics, protocol.Diagnostic{
+						Range:    conv.rangeToProtocol(s.NameRange),
+						Severity: &severity,
+						Source:   strPtr(ServerName),
+						Message:  fmt.Sprintf("duplicate name '%s', already defined as %s", s.Name, prev),
+					})
+				}
+				seenNames[s.Name] = "struct"
+			}
+			for _, e := range mod.Enums {
+				if prev, exists := seenNames[e.Name]; exists {
+					severity := protocol.DiagnosticSeverityError
+					diagnostics = append(diagnostics, protocol.Diagnostic{
+						Range:    conv.rangeToProtocol(e.NameRange),
+						Severity: &severity,
+						Source:   strPtr(ServerName),
+						Message:  fmt.Sprintf("duplicate name '%s', already defined as %s", e.Name, prev),
+					})
+				}
+				seenNames[e.Name] = "enum"
+			}
+			for _, i := range mod.Interfaces {
+				if prev, exists := seenNames[i.Name]; exists {
+					severity := protocol.DiagnosticSeverityError
+					diagnostics = append(diagnostics, protocol.Diagnostic{
+						Range:    conv.rangeToProtocol(i.NameRange),
+						Severity: &severity,
+						Source:   strPtr(ServerName),
+						Message:  fmt.Sprintf("duplicate name '%s', already defined as %s", i.Name, prev),
+					})
+				}
+				seenNames[i.Name] = "interface"
+			}
+			for _, c := range mod.Consts {
+				if prev, exists := seenNames[c.Name]; exists {
+					severity := protocol.DiagnosticSeverityError
+					diagnostics = append(diagnostics, protocol.Diagnostic{
+						Range:    conv.rangeToProtocol(c.NameRange),
+						Severity: &severity,
+						Source:   strPtr(ServerName),
+						Message:  fmt.Sprintf("duplicate name '%s', already defined as %s", c.Name, prev),
+					})
+				}
+				seenNames[c.Name] = "const"
+			}
+
 			for _, s := range mod.Structs {
 				seen := make(map[int]string)
+				seenFieldNames := make(map[string]bool)
 				for _, f := range s.Fields {
 					// Check duplicate field IDs
 					if prev, exists := seen[f.ID]; exists {
@@ -195,6 +271,32 @@ func (h *Handler) publishDiagnostics(ctx *glsp.Context, uri string) {
 						})
 					}
 					seen[f.ID] = f.Name
+
+					// Check duplicate field names
+					if seenFieldNames[f.Name] {
+						severity := protocol.DiagnosticSeverityError
+						diagnostics = append(diagnostics, protocol.Diagnostic{
+							Range:    conv.rangeToProtocol(f.NameRange),
+							Severity: &severity,
+							Source:   strPtr(ServerName),
+							Message:  fmt.Sprintf("duplicate field name '%s' in struct '%s'", f.Name, s.Name),
+						})
+					}
+					seenFieldNames[f.Name] = true
+
+					// Check void field type
+					if f.Type.Name == "void" {
+						severity := protocol.DiagnosticSeverityError
+						diagnostics = append(diagnostics, protocol.Diagnostic{
+							Range:    conv.rangeToProtocol(f.Type.Range_),
+							Severity: &severity,
+							Source:   strPtr(ServerName),
+							Message:  "field type cannot be 'void'",
+						})
+					}
+
+					// Check generic parameter count
+					diagnostics = append(diagnostics, checkGenericParams(f.Type, conv)...)
 
 					// Check field ID range
 					if f.ID < 0 || f.ID > 255 {
@@ -285,8 +387,32 @@ func (h *Handler) publishDiagnostics(ctx *glsp.Context, uri string) {
 				}
 				// Check duplicate enum values
 				seenVals := make(map[string]string)
+				seenMemberNames := make(map[string]bool)
 				for _, m := range e.Members {
+					// Check duplicate member names
+					if seenMemberNames[m.Name] {
+						severity := protocol.DiagnosticSeverityError
+						diagnostics = append(diagnostics, protocol.Diagnostic{
+							Range:    conv.rangeToProtocol(m.NameRange),
+							Severity: &severity,
+							Source:   strPtr(ServerName),
+							Message:  fmt.Sprintf("duplicate enum member name '%s' in enum '%s'", m.Name, e.Name),
+						})
+					}
+					seenMemberNames[m.Name] = true
+
 					if m.Value != "" {
+						// Check enum value must be integer
+						if !isValidEnumValue(m.Value) {
+							severity := protocol.DiagnosticSeverityError
+							diagnostics = append(diagnostics, protocol.Diagnostic{
+								Range:    conv.rangeToProtocol(m.Range_),
+								Severity: &severity,
+								Source:   strPtr(ServerName),
+								Message:  fmt.Sprintf("enum value '%s' is not a valid integer", m.Value),
+							})
+						}
+
 						if prev, exists := seenVals[m.Value]; exists {
 							severity := protocol.DiagnosticSeverityError
 							diagnostics = append(diagnostics, protocol.Diagnostic{
@@ -297,6 +423,101 @@ func (h *Handler) publishDiagnostics(ctx *glsp.Context, uri string) {
 							})
 						}
 						seenVals[m.Value] = m.Name
+					}
+				}
+			}
+
+			// Check interfaces
+			for _, iface := range mod.Interfaces {
+				seenOpNames := make(map[string]bool)
+				for _, op := range iface.Operations {
+					// Check duplicate operation names
+					if seenOpNames[op.Name] {
+						severity := protocol.DiagnosticSeverityError
+						diagnostics = append(diagnostics, protocol.Diagnostic{
+							Range:    conv.rangeToProtocol(op.NameRange),
+							Severity: &severity,
+							Source:   strPtr(ServerName),
+							Message:  fmt.Sprintf("duplicate operation name '%s' in interface '%s'", op.Name, iface.Name),
+						})
+					}
+					seenOpNames[op.Name] = true
+
+					// Check duplicate parameter names
+					seenParamNames := make(map[string]bool)
+					for _, p := range op.Params {
+						if p.Name != "" {
+							if seenParamNames[p.Name] {
+								severity := protocol.DiagnosticSeverityError
+								diagnostics = append(diagnostics, protocol.Diagnostic{
+									Range:    conv.rangeToProtocol(p.Range_),
+									Severity: &severity,
+									Source:   strPtr(ServerName),
+									Message:  fmt.Sprintf("duplicate parameter name '%s' in operation '%s'", p.Name, op.Name),
+								})
+							}
+							seenParamNames[p.Name] = true
+						}
+
+						// Check param type references and generic params
+						diagnostics = append(diagnostics, checkTypeRef(p.Type, knownTypes, conv)...)
+						diagnostics = append(diagnostics, checkGenericParams(p.Type, conv)...)
+					}
+
+					// Check return type references and generic params
+					if op.ReturnType.Name != "void" {
+						diagnostics = append(diagnostics, checkTypeRef(op.ReturnType, knownTypes, conv)...)
+					}
+					diagnostics = append(diagnostics, checkGenericParams(op.ReturnType, conv)...)
+				}
+			}
+
+			// Check consts
+			for _, c := range mod.Consts {
+				// Check undefined type
+				diagnostics = append(diagnostics, checkTypeRef(c.Type, knownTypes, conv)...)
+
+				// Check const type must be a primitive type
+				if c.Type.Name == "vector" || c.Type.Name == "map" {
+					severity := protocol.DiagnosticSeverityError
+					diagnostics = append(diagnostics, protocol.Diagnostic{
+						Range:    conv.rangeToProtocol(c.Type.Range_),
+						Severity: &severity,
+						Source:   strPtr(ServerName),
+						Message:  fmt.Sprintf("const type cannot be '%s'", c.Type.Name),
+					})
+				} else if !isBuiltinJceType(c.Type.Name) && c.Type.Name != "unknown" {
+					// Non-builtin type used as const (e.g. struct) is not allowed
+					severity := protocol.DiagnosticSeverityError
+					diagnostics = append(diagnostics, protocol.Diagnostic{
+						Range:    conv.rangeToProtocol(c.Type.Range_),
+						Severity: &severity,
+						Source:   strPtr(ServerName),
+						Message:  fmt.Sprintf("const type must be a primitive type, got '%s'", c.Type.Name),
+					})
+				}
+
+				// Check const must have a value
+				if c.Value == "" {
+					severity := protocol.DiagnosticSeverityError
+					diagnostics = append(diagnostics, protocol.Diagnostic{
+						Range:    conv.rangeToProtocol(c.Range_),
+						Severity: &severity,
+						Source:   strPtr(ServerName),
+						Message:  fmt.Sprintf("const '%s' must have a value", c.Name),
+					})
+				}
+
+				// Check value type mismatch
+				if c.Value != "" {
+					if mismatch := checkDefaultValueType(c.Type.Name, c.Value); mismatch != "" {
+						severity := protocol.DiagnosticSeverityError
+						diagnostics = append(diagnostics, protocol.Diagnostic{
+							Range:    conv.rangeToProtocol(c.Range_),
+							Severity: &severity,
+							Source:   strPtr(ServerName),
+							Message:  fmt.Sprintf("const '%s': %s", c.Name, mismatch),
+						})
 					}
 				}
 			}
@@ -313,6 +534,55 @@ func (h *Handler) publishDiagnostics(ctx *glsp.Context, uri string) {
 }
 
 func strPtr(s string) *string { return &s }
+
+// checkGenericParams validates generic parameter counts for vector/map and map key constraints.
+func checkGenericParams(t parser.TypeExpr, conv *posConverter) []protocol.Diagnostic {
+	var diags []protocol.Diagnostic
+
+	if t.Name == "vector" {
+		if len(t.Params) != 1 {
+			severity := protocol.DiagnosticSeverityError
+			diags = append(diags, protocol.Diagnostic{
+				Range:    conv.rangeToProtocol(t.Range_),
+				Severity: &severity,
+				Source:   strPtr(ServerName),
+				Message:  fmt.Sprintf("vector requires exactly 1 type parameter, got %d", len(t.Params)),
+			})
+		}
+	}
+
+	if t.Name == "map" {
+		if len(t.Params) != 2 {
+			severity := protocol.DiagnosticSeverityError
+			diags = append(diags, protocol.Diagnostic{
+				Range:    conv.rangeToProtocol(t.Range_),
+				Severity: &severity,
+				Source:   strPtr(ServerName),
+				Message:  fmt.Sprintf("map requires exactly 2 type parameters, got %d", len(t.Params)),
+			})
+		}
+		// Check map key cannot be container type
+		if len(t.Params) >= 1 {
+			keyType := t.Params[0].Name
+			if keyType == "vector" || keyType == "map" {
+				severity := protocol.DiagnosticSeverityError
+				diags = append(diags, protocol.Diagnostic{
+					Range:    conv.rangeToProtocol(t.Params[0].Range_),
+					Severity: &severity,
+					Source:   strPtr(ServerName),
+					Message:  fmt.Sprintf("map key type cannot be '%s'", keyType),
+				})
+			}
+		}
+	}
+
+	// Recurse into params
+	for _, p := range t.Params {
+		diags = append(diags, checkGenericParams(*p, conv)...)
+	}
+
+	return diags
+}
 
 // checkTypeRef validates that all type references in a TypeExpr are defined.
 func checkTypeRef(t parser.TypeExpr, known map[string]bool, conv *posConverter) []protocol.Diagnostic {
@@ -445,4 +715,37 @@ func typeExprDepth(t *parser.TypeExpr) int {
 		}
 	}
 	return maxChild + 1
+}
+
+// isValidEnumValue checks if a string is a valid integer (decimal or hex).
+func isValidEnumValue(val string) bool {
+	if val == "" {
+		return false
+	}
+	i := 0
+	if val[0] == '-' || val[0] == '+' {
+		i = 1
+	}
+	if i >= len(val) {
+		return false
+	}
+	// hex: 0x...
+	if i+1 < len(val) && val[i] == '0' && (val[i+1] == 'x' || val[i+1] == 'X') {
+		if i+2 >= len(val) {
+			return false
+		}
+		for _, ch := range val[i+2:] {
+			if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+				return false
+			}
+		}
+		return true
+	}
+	// decimal
+	for _, ch := range val[i:] {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+	}
+	return true
 }

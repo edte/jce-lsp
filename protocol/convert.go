@@ -38,11 +38,16 @@ func (c *posConverter) posToProtocol(pos parser.Position) protocol.Position {
 }
 
 // rangeToProtocol converts a parser.Range to LSP Range.
+// Ensures End >= Start to avoid invalid ranges that crash some editors.
 func (c *posConverter) rangeToProtocol(r parser.Range) protocol.Range {
-	return protocol.Range{
-		Start: c.posToProtocol(r.Start),
-		End:   c.posToProtocol(r.End),
+	start := c.posToProtocol(r.Start)
+	end := c.posToProtocol(r.End)
+	// Guard: if End is before Start (e.g. zero-value End), set End = Start+1
+	if end.Line < start.Line || (end.Line == start.Line && end.Character <= start.Character) {
+		end = start
+		end.Character++
 	}
+	return protocol.Range{Start: start, End: end}
 }
 
 // utf16Len returns the number of UTF-16 code units for a UTF-8 string.
