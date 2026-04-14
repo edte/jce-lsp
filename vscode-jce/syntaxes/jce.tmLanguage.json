@@ -1,0 +1,187 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "JCE",
+  "scopeName": "source.jce",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#include-directive" },
+    { "include": "#module" },
+    { "include": "#struct-declaration" },
+    { "include": "#enum-declaration" },
+    { "include": "#interface-declaration" },
+    { "include": "#key-declaration" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#modifiers" },
+    { "include": "#constants" },
+    { "include": "#qualified-name" },
+    { "include": "#identifiers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.jce",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.jce",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "captures": {
+            "0": { "name": "punctuation.definition.comment.jce" }
+          }
+        }
+      ]
+    },
+
+    "include-directive": {
+      "match": "(#\\s*include)\\s+(\"[^\"]*\"|<[^>]*>)",
+      "captures": {
+        "1": { "name": "keyword.control.include.jce" },
+        "2": { "name": "string.quoted.include.jce" }
+      }
+    },
+
+    "module": {
+      "match": "\\b(module)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.module.jce" },
+        "2": { "name": "entity.name.namespace.jce" }
+      }
+    },
+
+    "struct-declaration": {
+      "match": "\\b(struct)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.struct.jce" },
+        "2": { "name": "entity.name.type.struct.jce" }
+      }
+    },
+
+    "enum-declaration": {
+      "match": "\\b(enum)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.enum.jce" },
+        "2": { "name": "entity.name.type.enum.jce" }
+      }
+    },
+
+    "interface-declaration": {
+      "match": "\\b(interface)\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.interface.jce" },
+        "2": { "name": "entity.name.type.interface.jce" }
+      }
+    },
+
+    "key-declaration": {
+      "begin": "\\b(key)\\s*(\\[)",
+      "end": "(\\])\\s*;?",
+      "beginCaptures": {
+        "1": { "name": "storage.modifier.jce" },
+        "2": { "name": "punctuation.bracket.square.jce" }
+      },
+      "endCaptures": {
+        "1": { "name": "punctuation.bracket.square.jce" }
+      },
+      "patterns": [
+        {
+          "name": "variable.other.jce",
+          "match": "[a-zA-Z_]\\w*"
+        },
+        {
+          "name": "punctuation.separator.comma.jce",
+          "match": ","
+        }
+      ]
+    },
+
+    "strings": {
+      "name": "string.quoted.double.jce",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.string.begin.jce" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.string.end.jce" }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.jce",
+          "match": "\\\\[ntr\\\\\"0]"
+        },
+        {
+          "name": "constant.character.escape.hex.jce",
+          "match": "\\\\x[0-9a-fA-F]{2}"
+        }
+      ]
+    },
+
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.jce",
+          "match": "\\b0[xX][0-9a-fA-F]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.jce",
+          "match": "\\b\\d+\\.\\d*([eE][+-]?\\d+)?[fF]?\\b"
+        },
+        {
+          "name": "constant.numeric.float.jce",
+          "match": "\\b\\d+[eE][+-]?\\d+[fF]?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.jce",
+          "match": "-?\\b\\d+\\b"
+        }
+      ]
+    },
+
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.jce",
+          "match": "\\b(struct|enum|interface|const)\\b"
+        },
+        {
+          "name": "keyword.control.jce",
+          "match": "\\b(module)\\b"
+        }
+      ]
+    },
+
+    "types": {
+      "name": "support.type.builtin.jce",
+      "match": "\\b(bool|byte|short|int|long|float|double|string|vector|map|void|unsigned)\\b"
+    },
+
+    "modifiers": {
+      "name": "storage.modifier.jce",
+      "match": "\\b(require|optional|key|routekey|out)\\b"
+    },
+
+    "constants": {
+      "name": "constant.language.jce",
+      "match": "\\b(true|false)\\b"
+    },
+
+    "qualified-name": {
+      "match": "\\b([a-zA-Z_]\\w*)(::)([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": { "name": "entity.name.namespace.jce" },
+        "2": { "name": "punctuation.separator.namespace.jce" },
+        "3": { "name": "entity.name.type.jce" }
+      }
+    },
+
+    "identifiers": {
+      "name": "variable.other.jce",
+      "match": "\\b[a-zA-Z_]\\w*\\b"
+    }
+  }
+}

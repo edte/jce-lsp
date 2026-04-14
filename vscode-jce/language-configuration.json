@@ -1,0 +1,38 @@
+{
+  "comments": {
+    "lineComment": "//",
+    "blockComment": ["/*", "*/"]
+  },
+  "brackets": [
+    ["{", "}"],
+    ["(", ")"],
+    ["<", ">"],
+    ["[", "]"]
+  ],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "(", "close": ")" },
+    { "open": "<", "close": ">" },
+    { "open": "[", "close": "]" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "/*", "close": " */", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "(", "close": ")" },
+    { "open": "<", "close": ">" },
+    { "open": "[", "close": "]" },
+    { "open": "\"", "close": "\"" }
+  ],
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*(module|struct|enum|interface)\\b.*\\{\\s*$|^\\s*\\{\\s*$",
+    "decreaseIndentPattern": "^\\s*\\}\\s*;?\\s*$"
+  },
+  "folding": {
+    "markers": {
+      "start": "^\\s*/\\*|^\\s*\\{",
+      "end": "\\*/\\s*$|^\\s*\\}\\s*;?\\s*$"
+    }
+  },
+  "wordPattern": "[a-zA-Z_]\\w*(::[a-zA-Z_]\\w*)?"
+}

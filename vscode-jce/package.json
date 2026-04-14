@@ -1,0 +1,160 @@
+{
+  "name": "jce",
+  "displayName": "JCE Language Support",
+  "description": "JCE (TAF IDL) language support: syntax highlighting, auto-completion, diagnostics, formatting, and more",
+  "version": "0.1.0",
+  "publisher": "edte",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/edte/jce-lsp"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "jce",
+    "taf",
+    "idl",
+    "lsp"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": ["onLanguage:jce", "workspaceContains:**/*.jce"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "jce",
+        "aliases": [
+          "JCE",
+          "TAF IDL"
+        ],
+        "extensions": [
+          ".jce"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "jce",
+        "scopeName": "source.jce",
+        "path": "./syntaxes/jce.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "JCE",
+      "properties": {
+        "jce.server.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to jce-lsp binary. Leave empty to use bundled binary or PATH."
+        },
+        "jce.server.verbose": {
+          "type": "number",
+          "default": 1,
+          "enum": [
+            0,
+            1,
+            2
+          ],
+          "enumDescriptions": [
+            "Off - no logging",
+            "Info - standard logging",
+            "Debug - verbose logging"
+          ],
+          "description": "Log verbosity level for jce-lsp server."
+        },
+        "jce.server.strict": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable strict diagnostics (field ID gaps, empty struct warnings)."
+        },
+        "jce.server.enableDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable diagnostics (syntax errors, type checks, etc.). Disable to turn off all error reporting."
+        },
+        "jce.trace.server": {
+          "type": "string",
+          "default": "off",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "description": "Traces the communication between VS Code and the jce-lsp server."
+        }
+      }
+    },
+    "semanticTokenTypes": [
+      {
+        "id": "struct",
+        "superType": "type",
+        "description": "A struct type"
+      },
+      {
+        "id": "modifier",
+        "superType": "keyword",
+        "description": "A modifier keyword (require, optional, etc.)"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "jce",
+        "scopes": {
+          "namespace": ["entity.name.namespace.jce"],
+          "type": ["support.type.builtin.jce"],
+          "class": ["entity.name.type.jce"],
+          "enum": ["entity.name.type.enum.jce"],
+          "interface": ["entity.name.type.interface.jce"],
+          "struct": ["entity.name.type.struct.jce"],
+          "keyword": ["keyword.declaration.jce"],
+          "variable": ["variable.other.constant.jce"],
+          "number": ["constant.numeric.jce"],
+          "string": ["string.quoted.double.jce"],
+          "comment": ["comment.jce"],
+          "operator": ["keyword.operator.jce"],
+          "property": ["variable.other.property.jce"],
+          "enumMember": ["variable.other.enummember.jce"],
+          "method": ["entity.name.function.jce"],
+          "parameter": ["variable.parameter.jce"],
+          "macro": ["keyword.control.include.jce"],
+          "modifier": ["storage.modifier.jce"]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "jce.restartServer",
+        "title": "JCE: Restart Language Server"
+      },
+      {
+        "command": "jce.toggleStrict",
+        "title": "JCE: Toggle Strict Diagnostics"
+      },
+      {
+        "command": "jce.showVersion",
+        "title": "JCE: Show Server Version"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.75.0",
+    "@types/node": "^18.0.0",
+    "typescript": "^5.3.0",
+    "@vscode/vsce": "^2.22.0"
+  }
+}
