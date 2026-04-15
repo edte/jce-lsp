@@ -49,6 +49,30 @@ func (h *Handler) definition(_ *glsp.Context, params *protocol.DefinitionParams)
 		return h.currentLocation(uri, params.Position), nil
 	}
 
+	// Prioritize: current file > include-reachable > others
+	if len(syms) > 1 {
+		var local []*workspace.Symbol
+		for _, s := range syms {
+			if s.URI == uri {
+				local = append(local, s)
+			}
+		}
+		if len(local) > 0 {
+			syms = local
+		} else {
+			reachable := h.Project.ReachableURIs(uri)
+			var included []*workspace.Symbol
+			for _, s := range syms {
+				if reachable[s.URI] {
+					included = append(included, s)
+				}
+			}
+			if len(included) > 0 {
+				syms = included
+			}
+		}
+	}
+
 	if len(syms) == 1 {
 		sym := syms[0]
 		conv := h.converterForURI(sym.URI)

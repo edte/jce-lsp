@@ -148,14 +148,13 @@ func (p *Parser) consumeTrailingComment() string {
 	if p.pos >= len(p.tokens) {
 		return ""
 	}
-	// Look at raw token stream for inline comments
-	for i := p.pos; i < len(p.tokens); i++ {
-		tok := p.tokens[i]
-		if tok.IsComment() {
-			return strings.TrimSpace(tok.Value)
-		}
-		// Only look at tokens on the same line
-		break
+	// The previous token's line determines "same line"
+	prevLine := p.tokens[p.pos-1].End.Line
+
+	tok := p.tokens[p.pos]
+	if tok.IsComment() && tok.Pos.Line == prevLine {
+		p.pos++ // consume the comment token so peek() won't re-collect it
+		return strings.TrimSpace(tok.Value)
 	}
 	return ""
 }
@@ -642,6 +641,12 @@ func (p *Parser) parseOperation() *Operation {
 	// Expect semicolon
 	endTok := p.expect(TokenSemicolon)
 	op.Range_ = Range{Start: start, End: endTok.End}
+
+	// Get trailing comment or leading comment
+	if comment == "" {
+		op.Comment = p.consumeTrailingComment()
+	}
+
 	return op
 }
 
@@ -693,6 +698,12 @@ func (p *Parser) parseConst() *Const {
 
 	endTok := p.expect(TokenSemicolon)
 	c.Range_ = Range{Start: start, End: endTok.End}
+
+	// Get trailing comment or leading comment
+	if comment == "" {
+		c.Comment = p.consumeTrailingComment()
+	}
+
 	return c
 }
 

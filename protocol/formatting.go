@@ -145,30 +145,44 @@ func formatModule(sb *strings.Builder, mod *parser.Module) {
 	})
 
 	for i, item := range items {
-		if i > 0 {
-			if item.kind != items[i-1].kind {
-				sb.WriteString("\n")
-			} else if item.startLine > items[i-1].endLine+1 {
-				// User had blank line(s) between same-kind items - preserve one
-				sb.WriteString("\n")
-			}
-		}
-
 		// Batch consecutive consts for aligned formatting
 		if item.kind == "const" {
 			// Check if this is the first const in a batch (or previous was not const)
 			if i == 0 || items[i-1].kind != "const" {
-				// Collect all consecutive consts
-				var consts []*parser.Const
-				for j := i; j < len(items) && items[j].kind == "const"; j++ {
-					consts = append(consts, items[j].constNode)
+				// Add blank line before const group if needed
+				if i > 0 {
+					sb.WriteString("\n")
 				}
-				formatConstsAligned(sb, consts)
-				// Skip the rest of the consts in this batch
-				continue
+				// Collect all consecutive consts, split by blank lines
+				var allConsts []moduleItem
+				for j := i; j < len(items) && items[j].kind == "const"; j++ {
+					allConsts = append(allConsts, items[j])
+				}
+				// Split into groups by blank lines
+				groups := splitConstGroups(allConsts)
+				for gi, group := range groups {
+					if gi > 0 {
+						sb.WriteString("\n")
+					}
+					var consts []*parser.Const
+					for _, item := range group {
+						consts = append(consts, item.constNode)
+					}
+					formatConstsAligned(sb, consts)
+				}
 			}
-			// Already formatted as part of a batch above — skip
+			// Skip individual const items (handled by batch above)
 			continue
+		}
+
+		if i > 0 {
+			prevKind := items[i-1].kind
+			if item.kind != prevKind {
+				sb.WriteString("\n")
+			} else {
+				// Same-kind non-const items always get a blank line separator
+				sb.WriteString("\n")
+			}
 		}
 		item.format(sb)
 	}
@@ -375,10 +389,32 @@ func formatOperation(sb *strings.Builder, op *parser.Operation) {
 }
 
 func formatConst(sb *strings.Builder, c *parser.Const) {
-	if c.Comment != "" {
+	line := fmt.Sprintf("%sconst %s %s = %s;", indent, c.Type.String(), c.Name, c.Value)
+	if c.Comment != "" && !strings.Contains(c.Comment, "\n") {
+		line += " // " + c.Comment
+	} else if c.Comment != "" {
 		writeComment(sb, c.Comment, indent)
 	}
-	fmt.Fprintf(sb, "%sconst %s %s = %s;\n", indent, c.Type.String(), c.Name, c.Value)
+	sb.WriteString(line)
+	sb.WriteString("\n")
+}
+
+// splitConstGroups splits consecutive const items into groups separated by blank lines.
+func splitConstGroups(items []moduleItem) [][]moduleItem {
+	if len(items) == 0 {
+		return nil
+	}
+	var groups [][]moduleItem
+	current := []moduleItem{items[0]}
+	for i := 1; i < len(items); i++ {
+		if items[i].startLine > items[i-1].endLine+1 {
+			groups = append(groups, current)
+			current = nil
+		}
+		current = append(current, items[i])
+	}
+	groups = append(groups, current)
+	return groups
 }
 
 // formatConstsAligned formats multiple const declarations with aligned columns.
@@ -403,16 +439,43 @@ func formatConstsAligned(sb *strings.Builder, consts []*parser.Const) {
 		}
 	}
 
+	// Calculate value width for comment alignment
+	maxValWidth := 0
+	for _, c := range consts {
+		if len(c.Value) > maxValWidth {
+			maxValWidth = len(c.Value)
+		}
+	}
+
+	hasComments := false
 	for _, c := range consts {
 		if c.Comment != "" {
+			hasComments = true
+			break
+		}
+	}
+
+	for _, c := range consts {
+		// Multi-line comments go above
+		if c.Comment != "" && strings.Contains(c.Comment, "\n") {
 			writeComment(sb, c.Comment, indent)
 		}
-		fmt.Fprintf(sb, "%sconst %-*s %-*s = %s;\n",
+		line := fmt.Sprintf("%sconst %-*s %-*s = %s;",
 			indent,
 			maxTypeWidth, c.Type.String(),
 			maxNameWidth, c.Name,
 			c.Value,
 		)
+		if hasComments && c.Comment != "" && !strings.Contains(c.Comment, "\n") {
+			// Pad to align comments
+			minWidth := len(indent) + 6 + maxTypeWidth + 1 + maxNameWidth + 3 + maxValWidth + 1
+			for len(line) < minWidth {
+				line += " "
+			}
+			line += " // " + c.Comment
+		}
+		sb.WriteString(line)
+		sb.WriteString("\n")
 	}
 }
 
@@ -428,6 +491,8 @@ func writeComment(sb *strings.Builder, comment string, prefix string) {
 }
 
 // rangeFormatting formats only the selected range of a document.
+// It finds AST nodes overlapping the selection and formats each one,
+// using the same formatting logic as full-file formatting.
 func (h *Handler) rangeFormatting(_ *glsp.Context, params *protocol.DocumentRangeFormattingParams) ([]protocol.TextEdit, error) {
 	uri := params.TextDocument.URI
 	doc := h.Project.Docs.Get(uri)
@@ -435,50 +500,169 @@ func (h *Handler) rangeFormatting(_ *glsp.Context, params *protocol.DocumentRang
 		return nil, nil
 	}
 
-	formatted := formatFile(doc.File, doc.Content)
-	if formatted == doc.Content {
-		return nil, nil
-	}
-
-	// Extract the lines within the requested range
-	origLines := strings.Split(doc.Content, "\n")
-	fmtLines := strings.Split(formatted, "\n")
-
 	startLine := int(params.Range.Start.Line)
 	endLine := int(params.Range.End.Line)
-	if endLine >= len(origLines) {
-		endLine = len(origLines) - 1
+	conv := newPosConverter(doc.Content)
+
+	var edits []protocol.TextEdit
+
+	for _, mod := range doc.File.Modules {
+		// Collect overlapping structs
+		for _, s := range mod.Structs {
+			if !nodeOverlapsRange(s.Range_, startLine, endLine) {
+				continue
+			}
+			var sb strings.Builder
+			formatStruct(&sb, s)
+			if edit := makeNodeEdit(s.Range_, sb.String(), doc.Content, conv); edit != nil {
+				edits = append(edits, *edit)
+			}
+		}
+		// Collect overlapping enums
+		for _, e := range mod.Enums {
+			if !nodeOverlapsRange(e.Range_, startLine, endLine) {
+				continue
+			}
+			var sb strings.Builder
+			formatEnum(&sb, e)
+			if edit := makeNodeEdit(e.Range_, sb.String(), doc.Content, conv); edit != nil {
+				edits = append(edits, *edit)
+			}
+		}
+		// Collect overlapping interfaces
+		for _, iface := range mod.Interfaces {
+			if !nodeOverlapsRange(iface.Range_, startLine, endLine) {
+				continue
+			}
+			var sb strings.Builder
+			formatInterface(&sb, iface)
+			if edit := makeNodeEdit(iface.Range_, sb.String(), doc.Content, conv); edit != nil {
+				edits = append(edits, *edit)
+			}
+		}
+		// Collect overlapping consts — split into groups by blank lines, align each group
+		overlapping := collectOverlappingConsts(mod.Consts, startLine, endLine)
+		if len(overlapping) > 0 {
+			groups := splitConstNodeGroups(overlapping)
+			for _, group := range groups {
+				var sb strings.Builder
+				formatConstsAligned(&sb, group)
+				combinedRange := parser.Range{
+					Start: group[0].Range_.Start,
+					End:   group[len(group)-1].Range_.End,
+				}
+				if edit := makeNodeEdit(combinedRange, sb.String(), doc.Content, conv); edit != nil {
+					edits = append(edits, *edit)
+				}
+			}
+		}
 	}
 
-	// Find the corresponding formatted range
-	// Use full document replacement scoped to the requested range
-	rangeEndChar := uint32(0)
-	if endLine < len(origLines) {
-		rangeEndChar = uint32(len(origLines[endLine]))
-	}
-
-	// Build the replacement text from formatted lines within range
-	if endLine >= len(fmtLines) {
-		endLine = len(fmtLines) - 1
-	}
-	var newText string
-	if startLine <= endLine && startLine < len(fmtLines) {
-		selectedLines := fmtLines[startLine : endLine+1]
-		newText = strings.Join(selectedLines, "\n")
-	} else {
+	if len(edits) == 0 {
 		return nil, nil
 	}
-
-	return []protocol.TextEdit{
-		{
-			Range: protocol.Range{
-				Start: protocol.Position{Line: uint32(startLine), Character: 0},
-				End:   protocol.Position{Line: uint32(endLine), Character: rangeEndChar},
-			},
-			NewText: newText,
-		},
-	}, nil
+	return edits, nil
 }
+
+// nodeOverlapsRange checks if an AST node's range overlaps with [startLine, endLine].
+func nodeOverlapsRange(r parser.Range, startLine, endLine int) bool {
+	return r.Start.Line <= endLine && r.End.Line >= startLine
+}
+
+// splitConstNodeGroups splits consts into groups separated by blank lines (gap > 1 line).
+func splitConstNodeGroups(consts []*parser.Const) [][]*parser.Const {
+	if len(consts) == 0 {
+		return nil
+	}
+	var groups [][]*parser.Const
+	current := []*parser.Const{consts[0]}
+	for i := 1; i < len(consts); i++ {
+		if consts[i].Range_.Start.Line > consts[i-1].Range_.End.Line+1 {
+			groups = append(groups, current)
+			current = nil
+		}
+		current = append(current, consts[i])
+	}
+	groups = append(groups, current)
+	return groups
+}
+
+// collectOverlappingConsts returns all consecutive consts that overlap the given range.
+// It expands to include the full consecutive batch so alignment is consistent.
+func collectOverlappingConsts(consts []*parser.Const, startLine, endLine int) []*parser.Const {
+	if len(consts) == 0 {
+		return nil
+	}
+
+	// Find which consts overlap the selection
+	firstOverlap := -1
+	lastOverlap := -1
+	for i, c := range consts {
+		if nodeOverlapsRange(c.Range_, startLine, endLine) {
+			if firstOverlap < 0 {
+				firstOverlap = i
+			}
+			lastOverlap = i
+		}
+	}
+	if firstOverlap < 0 {
+		return nil
+	}
+
+	// Expand to full consecutive batch (consts on adjacent lines)
+	for firstOverlap > 0 {
+		prev := consts[firstOverlap-1]
+		cur := consts[firstOverlap]
+		if cur.Range_.Start.Line-prev.Range_.End.Line <= 1 {
+			firstOverlap--
+		} else {
+			break
+		}
+	}
+	for lastOverlap < len(consts)-1 {
+		cur := consts[lastOverlap]
+		next := consts[lastOverlap+1]
+		if next.Range_.Start.Line-cur.Range_.End.Line <= 1 {
+			lastOverlap++
+		} else {
+			break
+		}
+	}
+
+	return consts[firstOverlap : lastOverlap+1]
+}
+
+// makeNodeEdit creates a TextEdit replacing the node's original text.
+// The replacement range starts at column 0 since formatted text includes indentation.
+func makeNodeEdit(r parser.Range, formatted, content string, conv *posConverter) *protocol.TextEdit {
+	fullRange := r
+	fullRange.Start.Column = 0
+
+	lines := strings.Split(content, "\n")
+	endLine := fullRange.End.Line
+	if endLine < len(lines) {
+		fullRange.End.Column = len(lines[endLine])
+	}
+
+	var origSb strings.Builder
+	for i := fullRange.Start.Line; i <= endLine && i < len(lines); i++ {
+		origSb.WriteString(lines[i])
+		if i < endLine {
+			origSb.WriteString("\n")
+		}
+	}
+	original := origSb.String()
+
+	formatted = strings.TrimRight(formatted, "\n")
+	if formatted == original {
+		return nil
+	}
+	return &protocol.TextEdit{
+		Range:   conv.rangeToProtocol(fullRange),
+		NewText: formatted + "\n",
+	}
+}
+
 
 // onTypeFormatting formats the document when a trigger character is typed.
 func (h *Handler) onTypeFormatting(_ *glsp.Context, params *protocol.DocumentOnTypeFormattingParams) ([]protocol.TextEdit, error) {

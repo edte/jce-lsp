@@ -91,6 +91,29 @@ func (p *Project) resolveIncludes(doc *Document, visited map[string]bool) {
 	}
 }
 
+// ReachableURIs returns the set of URIs reachable from the given URI via #include (including itself).
+func (p *Project) ReachableURIs(uri string) map[string]bool {
+	reachable := map[string]bool{uri: true}
+	p.collectIncludes(uri, reachable)
+	return reachable
+}
+
+func (p *Project) collectIncludes(uri string, visited map[string]bool) {
+	doc := p.Docs.Get(uri)
+	if doc == nil || doc.File == nil {
+		return
+	}
+	baseDir := filepath.Dir(uriToPath(uri))
+	for _, inc := range doc.File.Includes {
+		incPath := filepath.Join(baseDir, inc.Path)
+		incURI := pathToURI(incPath)
+		if !visited[incURI] {
+			visited[incURI] = true
+			p.collectIncludes(incURI, visited)
+		}
+	}
+}
+
 var excludeDirs = map[string]bool{
 	".git": true, ".svn": true, ".hg": true,
 	"node_modules": true, "vendor": true,
